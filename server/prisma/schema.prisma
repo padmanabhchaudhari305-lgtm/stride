@@ -1,0 +1,81 @@
+generator client { provider = "prisma-client-js" }
+datasource db { provider = "postgresql"; url = env("DATABASE_URL") }
+
+enum Role { OWNER ADMIN MEMBER VIEWER }
+enum Priority { LOW MEDIUM HIGH URGENT }
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  createdAt    DateTime @default(now())
+  memberships  Member[]
+  assigned     Task[]   @relation("Assignee")
+  activities   Activity[]
+}
+
+model Project {
+  id        String   @id @default(cuid())
+  name      String
+  key       String   // e.g. "STR" -> STR-12
+  taskSeq   Int      @default(0)
+  createdAt DateTime @default(now())
+  members   Member[]
+  columns   Column[]
+  tasks     Task[]
+  activity  Activity[]
+}
+
+model Member {
+  userId    String
+  projectId String
+  role      Role   @default(MEMBER)
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  @@id([userId, projectId])
+}
+
+model Column {
+  id        String  @id @default(cuid())
+  name      String
+  rank      Float
+  wipLimit  Int?    // optional work-in-progress limit
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tasks     Task[]
+  @@index([projectId, rank])
+}
+
+model Task {
+  id         String   @id @default(cuid())
+  number     Int
+  title      String
+  body       String   @default("")
+  priority   Priority @default(MEDIUM)
+  points     Int?
+  dueDate    DateTime?
+  rank       Float    // fractional index: reorder = 1 row update
+  columnId   String
+  projectId  String
+  assigneeId String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  column     Column  @relation(fields: [columnId], references: [id], onDelete: Cascade)
+  project    Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assignee   User?   @relation("Assignee", fields: [assigneeId], references: [id])
+  @@unique([projectId, number])
+  @@index([columnId, rank])
+}
+
+model Activity {
+  id        String   @id @default(cuid())
+  projectId String
+  actorId   String
+  type      String   // task.created | task.moved | task.updated
+  payload   Json
+  createdAt DateTime @default(now())
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  actor     User    @relation(fields: [actorId], references: [id])
+  @@index([projectId, createdAt])
+}
